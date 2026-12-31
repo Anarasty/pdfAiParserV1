@@ -828,3 +828,5 @@ h2 {
         padding: 12px 17px;
     }
 }
+
+.button-ai:not(:disabled){background:#526443;color:#fff;cursor:pointer}.button-ai:not(:disabled):hover{background:#425336}.button-dark:disabled{opacity:.5;cursor:wait}

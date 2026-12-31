@@ -188,21 +188,19 @@
                         <div class="analysis-heading">
                             <span class="analysis-icon" aria-hidden="true">✦</span>
                             <h2 id="analysis-title">Анализ документа</h2>
-                            <span class="coming-soon">Скоро</span>
+                            <span class="coming-soon" id="analysis-state">Ожидает PDF</span>
                         </div>
-                        <p>
-                            Здесь появятся распознанные поля и замечания для проверки.
-                            Сейчас реквизиты заполняются вручную.
-                        </p>
+                        <p id="analysis-status" role="status" aria-live="polite">Добавьте PDF и нажмите «Распознать с ИИ». Поля заполнятся автоматически; результат нужно сверить с оригиналом.</p>
                         <div class="analysis-footer">
                   <span
                   >DeepSeek <span aria-hidden="true">·</span> OpenRouter</span
                   >
                             <button
+                                    id="recognize-pdf"
                                     class="button button-ai"
                                     type="button"
                                     disabled
-                                    title="Будет доступно после подключения backend"
+                                    title="Добавьте PDF для распознавания"
                             >
                                 Распознать с ИИ <span aria-hidden="true">↗</span>
                             </button>
@@ -246,7 +244,7 @@
                             <label for="pdf-upload" class="button button-outline">
                                 <span aria-hidden="true">+</span> Выбрать PDF</label
                             ><span class="preview-note"
-                        >Файл остаётся в вашем браузере</span
+                        >Отправка в AI — по кнопке распознавания</span
                         >
                         </div>
                         <iframe
@@ -329,7 +327,7 @@
     </main>
     <footer class="app-footer">
         <span>FORMA / PDF WORKSPACE</span
-        ><span>Реквизиты и PDF не отправляются на сервер</span>
+        ><span>При распознавании PDF отправляется в OpenRouter / DeepSeek</span>
     </footer>
 </div>
 </body>

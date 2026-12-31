@@ -17,6 +17,84 @@ const maxFileSize = 20 * 1024 * 1024;
 let currentFile = null;
 let pdfUrl = null;
 let fileSelection = 0;
+let recognitionController = null;
+let recognitionVersion = 0;
+let extractionMethod = "manual";
+const recognizeButton = document.querySelector("#recognize-pdf");
+const analysisStatus = document.querySelector("#analysis-status");
+const analysisState = document.querySelector("#analysis-state");
+
+function setRecognitionBusy(busy) {
+    recognizeButton.disabled = busy || !currentFile;
+    recognizeButton.textContent = busy ? "Распознаём…" : "Распознать с ИИ ↗";
+    recognizeButton.title = currentFile ? "Отправить PDF в OpenRouter / DeepSeek" : "Добавьте PDF для распознавания";
+    form.querySelectorAll("input, select, button").forEach(control => { control.disabled = busy; });
+    document.querySelector(".analysis-card").setAttribute("aria-busy", String(busy));
+}
+
+function resetRecognition() {
+    ++recognitionVersion;
+    recognitionController?.abort();
+    recognitionController = null;
+    extractionMethod = "manual";
+    analysisState.textContent = currentFile ? "Готов к анализу" : "Ожидает PDF";
+    analysisStatus.textContent = "Добавьте PDF и нажмите «Распознать с ИИ». Поля заполнятся автоматически; результат нужно сверить с оригиналом.";
+    setRecognitionBusy(false);
+}
+
+function fillRecognizedFields(invoice) {
+    for (const name of ["proforma_country", "company_country", "document_number", "currency", "total_amount"]) {
+        const control = form.elements.namedItem(name);
+        const value = invoice[name] ?? "";
+        if (control.tagName === "SELECT" && value && ![...control.options].some(option => option.value === value)) {
+            let label = value;
+            if (name.endsWith("country")) {
+                try { label = new Intl.DisplayNames(["ru"], { type: "region" }).of(value) || value; } catch { /* Use ISO code. */ }
+            }
+            control.add(new Option(label, value));
+        }
+        control.value = value;
+        control.setCustomValidity("");
+    }
+}
+
+recognizeButton.addEventListener("click", async () => {
+    if (!currentFile || recognitionController) return;
+    if (window.location.protocol === "file:") {
+        analysisStatus.textContent = "Для AI откройте страницу через Go-сервер: http://127.0.0.1:8080.";
+        return;
+    }
+    const version = ++recognitionVersion;
+    const controller = new AbortController();
+    recognitionController = controller;
+    const data = new FormData();
+    data.append("file", currentFile);
+    setRecognitionBusy(true);
+    analysisState.textContent = "Обработка";
+    analysisStatus.textContent = "Отправляем PDF в OpenRouter и ожидаем ответ DeepSeek. Это может занять до минуты.";
+    saveStatus.textContent = "";
+    try {
+        const response = await fetch("/api/parse", { method: "POST", body: data, signal: controller.signal });
+        let result;
+        try { result = await response.json(); } catch { throw new Error("Сервер вернул неверный ответ. Проверьте, что запущен Go backend."); }
+        if (!response.ok) throw new Error(result.error?.message || "Не удалось распознать PDF.");
+        if (version !== recognitionVersion) return;
+        if (!result.invoice || typeof result.invoice !== "object") throw new Error("В ответе сервера нет реквизитов.");
+        fillRecognizedFields(result.invoice);
+        extractionMethod = "ai";
+        analysisState.textContent = "Проверьте поля";
+        analysisStatus.textContent = ["Реквизиты подставлены. Сверьте их с PDF.", ...(result.warnings || [])].join(" ");
+    } catch (error) {
+        if (version !== recognitionVersion || error.name === "AbortError") return;
+        analysisState.textContent = "Ошибка";
+        analysisStatus.textContent = error instanceof TypeError ? "Не удалось связаться с backend. Проверьте запуск Go-сервера." : error.message;
+    } finally {
+        if (version === recognitionVersion) {
+            recognitionController = null;
+            setRecognitionBusy(false);
+        }
+    }
+});
 
 function showSection() {
     const requested = window.location.hash.slice(1);
@@ -75,6 +153,9 @@ fileInput.addEventListener("change", async () => {
         releasePreview();
         pdfUrl = nextUrl;
         currentFile = file;
+        resetRecognition();
+        form.reset();
+        form.querySelectorAll("input").forEach(input => input.setCustomValidity(""));
         fileName.textContent = file.name;
         fileName.title = file.name;
         fileInfo.hidden = false;
@@ -84,7 +165,7 @@ fileInput.addEventListener("change", async () => {
         openPdf.href = pdfUrl;
         openPdf.hidden = false;
         previewCaption.textContent = `PDF · ${(file.size / 1024 / 1024).toLocaleString("ru-RU", {maximumFractionDigits: 2})} МБ`;
-        setUploadStatus("PDF добавлен. Реквизиты можно заполнить вручную.");
+        setUploadStatus("PDF добавлен. Нажмите «Распознать с ИИ» или заполните поля вручную.");
     } catch {
         if (selection === fileSelection)
             setUploadStatus(
@@ -98,6 +179,7 @@ document.querySelector("#remove-file").addEventListener("click", () => {
     ++fileSelection;
     releasePreview();
     currentFile = null;
+    resetRecognition();
     fileInfo.hidden = true;
     fileName.textContent = "";
     preview.hidden = true;
@@ -111,9 +193,11 @@ document.querySelector("#remove-file").addEventListener("click", () => {
 
 amount.addEventListener("input", () => amount.setCustomValidity(""));
 form.addEventListener("input", () => {
+    if (extractionMethod === "ai") extractionMethod = "ai_with_manual_edits";
     saveStatus.textContent = "";
 });
 form.addEventListener("change", () => {
+    if (extractionMethod === "ai") extractionMethod = "ai_with_manual_edits";
     saveStatus.textContent = "";
 });
 form.addEventListener("submit", (event) => {
@@ -150,7 +234,7 @@ form.addEventListener("submit", (event) => {
         document_type: "proforma_invoice",
         ...fields,
         source_filename: currentFile.name,
-        extraction_method: "manual",
+        extraction_method: extractionMethod,
     };
     const jsonUrl = URL.createObjectURL(
         new Blob([JSON.stringify(document, null, 2)], {type: "application/json"}),
