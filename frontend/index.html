@@ -1,10 +1,336 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <title>Title</title>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="color-scheme" content="light"/>
+    <title>Forma — документы фабрик</title>
+    <link rel="stylesheet" href="styles.css"/>
+    <script src="script.js" defer></script>
 </head>
 <body>
-    <h1>Test1</h1>
+<div class="app">
+    <header class="topbar">
+        <a class="brand" href="#proforma" aria-label="Forma — на главную"
+        ><span class="brand-mark" aria-hidden="true">f.</span>forma<span
+                class="brand-caption"
+        >/ документы</span
+        ></a
+        >
+        <span class="prototype"><span></span>Локальный прототип</span>
+    </header>
+
+    <nav class="navigation" aria-label="Тип документа">
+        <a href="#proforma" aria-current="page"
+        >Проформа <span class="nav-count">01</span></a
+        >
+        <a href="#order">Подтверждение заказа</a>
+        <a href="#invoice">Инвойс</a>
+        <a href="#packing">Упаковочный лист</a>
+    </nav>
+
+    <main>
+        <section
+                id="proforma"
+                class="document-section"
+                aria-labelledby="proforma-title"
+        >
+            <div class="page-heading">
+                <div>
+                    <p class="eyebrow">ДОКУМЕНТЫ ФАБРИК</p>
+                    <h1 id="proforma-title">Новая проформа<span>.</span></h1>
+                    <p class="page-description">
+                        Загрузите документ и заполните его основные данные.
+                    </p>
+                </div>
+                <span class="step-label">01 <span>/</span> Проформа</span>
+            </div>
+
+            <div class="workspace">
+                <div class="details-column">
+                    <section class="card form-card" aria-labelledby="details-title">
+                        <div class="card-heading">
+                            <div>
+                                <p class="eyebrow">ДАННЫЕ ДОКУМЕНТА</p>
+                                <h2 id="details-title">Реквизиты проформы</h2>
+                            </div>
+                            <label
+                                    class="add-file"
+                                    for="pdf-upload"
+                                    title="Загрузить или заменить PDF"
+                            ><span aria-hidden="true">+</span
+                            ><span class="sr-only"
+                            >Загрузить или заменить PDF</span
+                            ></label
+                            >
+                        </div>
+                        <input
+                                class="file-input"
+                                id="pdf-upload"
+                                type="file"
+                                accept=".pdf,application/pdf"
+                        />
+                        <div id="file-info" class="file-info" hidden>
+                  <span class="file-tag">PDF</span
+                  ><span id="file-name" class="file-name"></span
+                        >
+                            <button
+                                    id="remove-file"
+                                    type="button"
+                                    class="remove-file"
+                                    aria-label="Удалить загруженный PDF"
+                                    title="Удалить PDF"
+                            >
+                                ×
+                            </button>
+                        </div>
+                        <p id="upload-status" class="upload-status" role="status">
+                            Нажмите «+», чтобы добавить PDF до 20 МБ.
+                        </p>
+
+                        <form id="proforma-form">
+                            <div class="form-grid">
+                                <div class="field">
+                                    <label for="proforma-country"
+                                    >Страна проформы <span>*</span></label
+                                    ><select
+                                        id="proforma-country"
+                                        name="proforma_country"
+                                        required
+                                >
+                                    <option value="">Выберите страну</option>
+                                    <option value="IT">Италия</option>
+                                    <option value="UA">Украина</option>
+                                    <option value="PL">Польша</option>
+                                    <option value="DE">Германия</option>
+                                    <option value="ES">Испания</option>
+                                    <option value="FR">Франция</option>
+                                    <option value="PT">Португалия</option>
+                                    <option value="TR">Турция</option>
+                                    <option value="CN">Китай</option>
+                                    <option value="OTHER">Другая</option>
+                                </select>
+                                </div>
+                                <div class="field">
+                                    <label for="company-country"
+                                    >Страна компании <span>*</span></label
+                                    ><select
+                                        id="company-country"
+                                        name="company_country"
+                                        required
+                                >
+                                    <option value="">Выберите страну</option>
+                                    <option value="UA">Украина</option>
+                                    <option value="IT">Италия</option>
+                                    <option value="PL">Польша</option>
+                                    <option value="DE">Германия</option>
+                                    <option value="ES">Испания</option>
+                                    <option value="FR">Франция</option>
+                                    <option value="PT">Португалия</option>
+                                    <option value="TR">Турция</option>
+                                    <option value="CN">Китай</option>
+                                    <option value="OTHER">Другая</option>
+                                </select>
+                                </div>
+                                <div class="field field-wide">
+                                    <label for="proforma-number"
+                                    >Номер проформы <span>*</span></label
+                                    ><input
+                                        id="proforma-number"
+                                        name="document_number"
+                                        placeholder="Например, PI-2027/001"
+                                        maxlength="120"
+                                        required
+                                />
+                                </div>
+                                <div class="field">
+                                    <label for="currency">Валюта <span>*</span></label
+                                    ><select id="currency" name="currency" required>
+                                    <option value="">Выберите валюту</option>
+                                    <option value="EUR">EUR — Евро</option>
+                                    <option value="USD">USD — Доллар США</option>
+                                    <option value="UAH">UAH — Гривна</option>
+                                    <option value="PLN">PLN — Злотый</option>
+                                    <option value="GBP">GBP — Фунт стерлингов</option>
+                                </select>
+                                </div>
+                                <div class="field">
+                                    <label for="amount">Сумма проформы <span>*</span></label
+                                    ><input
+                                        id="amount"
+                                        name="total_amount"
+                                        type="text"
+                                        inputmode="decimal"
+                                        placeholder="0,00"
+                                        maxlength="30"
+                                        required
+                                        aria-describedby="amount-hint"
+                                /><span id="amount-hint" class="field-hint"
+                                >Без разделителей тысяч</span
+                                >
+                                </div>
+                            </div>
+                            <div class="form-footer">
+                    <span class="required-note"
+                    ><span>*</span> Обязательные поля</span
+                    >
+                                <button class="button button-dark" type="submit">
+                                    Скачать JSON <span aria-hidden="true">↗</span>
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section
+                            class="card analysis-card"
+                            aria-labelledby="analysis-title"
+                    >
+                        <div class="analysis-heading">
+                            <span class="analysis-icon" aria-hidden="true">✦</span>
+                            <h2 id="analysis-title">Анализ документа</h2>
+                            <span class="coming-soon">Скоро</span>
+                        </div>
+                        <p>
+                            Здесь появятся распознанные поля и замечания для проверки.
+                            Сейчас реквизиты заполняются вручную.
+                        </p>
+                        <div class="analysis-footer">
+                  <span
+                  >DeepSeek <span aria-hidden="true">·</span> OpenRouter</span
+                  >
+                            <button
+                                    class="button button-ai"
+                                    type="button"
+                                    disabled
+                                    title="Будет доступно после подключения backend"
+                            >
+                                Распознать с ИИ <span aria-hidden="true">↗</span>
+                            </button>
+                        </div>
+                    </section>
+                    <p id="save-status" class="save-status" role="status"></p>
+                </div>
+
+                <section class="card preview-card" aria-labelledby="preview-title">
+                    <div class="preview-heading">
+                        <div>
+                            <span class="preview-dot" aria-hidden="true"></span>
+                            <h2 id="preview-title">Просмотр документа</h2>
+                        </div>
+                        <a
+                                id="open-pdf"
+                                class="text-link"
+                                target="_blank"
+                                rel="noopener"
+                                hidden
+                        >Открыть отдельно ↗</a
+                        >
+                    </div>
+                    <div class="preview-body">
+                        <div id="preview-empty" class="preview-empty">
+                            <div class="document-icon" aria-hidden="true">
+                                <svg viewBox="0 0 48 56" fill="none">
+                                    <path
+                                            d="M10 2h19l13 13v36a3 3 0 0 1-3 3H10a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z"
+                                    />
+                                    <path d="M28 2v14h14M15 29h18M15 36h18M15 43h10"/>
+                                </svg
+                                >
+                                <span>PDF</span>
+                            </div>
+                            <h3>Ваш документ — здесь</h3>
+                            <p>
+                                Добавьте PDF с компьютера,<br/>чтобы сверять реквизиты с
+                                оригиналом.
+                            </p>
+                            <label for="pdf-upload" class="button button-outline">
+                                <span aria-hidden="true">+</span> Выбрать PDF</label
+                            ><span class="preview-note"
+                        >Файл остаётся в вашем браузере</span
+                        >
+                        </div>
+                        <iframe
+                                id="pdf-preview"
+                                title="Предпросмотр загруженной проформы PDF"
+                                hidden
+                        ></iframe>
+                    </div>
+                    <div class="preview-footer">
+                <span id="preview-caption">PDF · до 20 МБ</span
+                ><span>Оригинал документа</span>
+                    </div>
+                </section>
+            </div>
+        </section>
+
+        <section
+                id="order"
+                class="document-section"
+                hidden
+                aria-labelledby="order-title"
+        >
+            <div class="page-heading">
+                <div>
+                    <p class="eyebrow">ДОКУМЕНТЫ ФАБРИК</p>
+                    <h1 id="order-title">Подтверждение заказа<span>.</span></h1>
+                </div>
+            </div>
+            <div class="card placeholder-section">
+                <span class="placeholder-number">02</span>
+                <h2>Раздел в подготовке</h2>
+                <p>Здесь будет загрузка и проверка подтверждения заказа.</p>
+                <a class="button button-dark" href="#proforma"
+                >Перейти к проформе →</a
+                >
+            </div>
+        </section>
+        <section
+                id="invoice"
+                class="document-section"
+                hidden
+                aria-labelledby="invoice-title"
+        >
+            <div class="page-heading">
+                <div>
+                    <p class="eyebrow">ДОКУМЕНТЫ ФАБРИК</p>
+                    <h1 id="invoice-title">Инвойс<span>.</span></h1>
+                </div>
+            </div>
+            <div class="card placeholder-section">
+                <span class="placeholder-number">03</span>
+                <h2>Раздел в подготовке</h2>
+                <p>Здесь будет загрузка и проверка коммерческого инвойса.</p>
+                <a class="button button-dark" href="#proforma"
+                >Перейти к проформе →</a
+                >
+            </div>
+        </section>
+        <section
+                id="packing"
+                class="document-section"
+                hidden
+                aria-labelledby="packing-title"
+        >
+            <div class="page-heading">
+                <div>
+                    <p class="eyebrow">ДОКУМЕНТЫ ФАБРИК</p>
+                    <h1 id="packing-title">Упаковочный лист<span>.</span></h1>
+                </div>
+            </div>
+            <div class="card placeholder-section">
+                <span class="placeholder-number">04</span>
+                <h2>Раздел в подготовке</h2>
+                <p>Здесь будет проверка упаковки и весогабаритных характеристик.</p>
+                <a class="button button-dark" href="#proforma"
+                >Перейти к проформе →</a
+                >
+            </div>
+        </section>
+    </main>
+    <footer class="app-footer">
+        <span>FORMA / PDF WORKSPACE</span
+        ><span>Реквизиты и PDF не отправляются на сервер</span>
+    </footer>
+</div>
 </body>
 </html>
