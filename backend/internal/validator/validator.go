@@ -3,9 +3,10 @@ package validator
 import (
 	"encoding/json"
 	"fmt"
-	"pdfAiParserV1/internal/model"
 	"regexp"
 	"strings"
+
+	"pdfAiParserV1/internal/model"
 )
 
 var country = regexp.MustCompile(`^[A-Z]{2}$`)

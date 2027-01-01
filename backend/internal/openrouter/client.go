@@ -10,10 +10,11 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"pdfAiParserV1/internal/model"
-	"pdfAiParserV1/prompts"
 	"strings"
 	"time"
+
+	"pdfAiParserV1/internal/model"
+	"pdfAiParserV1/prompts"
 )
 
 type Client struct {
@@ -69,7 +70,11 @@ func (c *Client) Extract(ctx context.Context, pdf []byte) (string, *model.Usage,
 		}
 		return "", nil, fmt.Errorf("OpenRouter недоступен или превышено время ожидания")
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			c.Logger.Print("OpenRouter: не удалось закрыть тело ответа")
+		}
+	}()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
 	if err != nil || len(data) > 2*1024*1024 {
 		c.Logger.Print("OpenRouter: токены недоступны; ответ не прочитан")

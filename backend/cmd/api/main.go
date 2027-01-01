@@ -5,11 +5,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
+
 	"pdfAiParserV1/internal/config"
 	"pdfAiParserV1/internal/handler"
 	"pdfAiParserV1/internal/openrouter"
 	"pdfAiParserV1/internal/service"
-	"time"
 )
 
 func main() {

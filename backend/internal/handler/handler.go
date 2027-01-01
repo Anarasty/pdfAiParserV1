@@ -8,8 +8,9 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"pdfAiParserV1/internal/service"
 	"time"
+
+	"pdfAiParserV1/internal/service"
 )
 
 type Handler struct {
@@ -31,10 +32,14 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 
 func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, h.MaxUploadBytes+1024*1024)
-	if err := r.ParseMultipartForm(1024 * 1024); err != nil {
+	defer func() {
 		if r.MultipartForm != nil {
-			defer r.MultipartForm.RemoveAll()
+			if err := r.MultipartForm.RemoveAll(); err != nil {
+				h.Logger.Print("Не удалось удалить временные файлы загрузки")
+			}
 		}
+	}()
+	if err := r.ParseMultipartForm(1024 * 1024); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			fail(w, 413, "file_too_large", "PDF превышает допустимый размер")
@@ -43,7 +48,6 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	defer r.MultipartForm.RemoveAll()
 	files := r.MultipartForm.File["file"]
 	if len(files) != 1 || len(r.MultipartForm.File) != 1 {
 		fail(w, 400, "invalid_upload", "Загрузите один PDF в поле file")
@@ -58,7 +62,8 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_upload", "Не удалось открыть PDF")
 		return
 	}
-	defer file.Close()
+	// Read errors are handled below; closing a read-only upload cannot lose writes.
+	defer func() { _ = file.Close() }()
 	pdf, err := io.ReadAll(io.LimitReader(file, h.MaxUploadBytes+1))
 	if err != nil {
 		fail(w, 400, "invalid_upload", "Не удалось прочитать PDF")
