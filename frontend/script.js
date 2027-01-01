@@ -12,6 +12,8 @@ const fileName = document.querySelector("#file-name");
 const previewCaption = document.querySelector("#preview-caption");
 const form = document.querySelector("#proforma-form");
 const amount = document.querySelector("#amount");
+const currencySelect = document.querySelector("#currency");
+const amountHint = document.querySelector("#amount-hint");
 const saveStatus = document.querySelector("#save-status");
 const maxFileSize = 20 * 1024 * 1024;
 let currentFile = null;
@@ -56,6 +58,7 @@ function fillRecognizedFields(invoice) {
         control.value = value;
         control.setCustomValidity("");
     }
+    updateAmountHint();
 }
 
 recognizeButton.addEventListener("click", async () => {
@@ -71,7 +74,13 @@ recognizeButton.addEventListener("click", async () => {
     data.append("file", currentFile);
     setRecognitionBusy(true);
     analysisState.textContent = "Обработка";
-    analysisStatus.textContent = "Отправляем PDF в OpenRouter и ожидаем ответ DeepSeek. Это может занять до минуты.";
+    const requestStarted = Date.now();
+    analysisStatus.textContent = "Отправляем PDF и ожидаем ответ OpenRouter / DeepSeek.";
+    const progressTimer = setInterval(() => {
+        if (version !== recognitionVersion) return;
+        const elapsed = Math.floor((Date.now() - requestStarted) / 1000);
+        analysisStatus.textContent = `Запрос выполняется ${elapsed} с. Ожидаем завершения загрузки и ответ AI.`;
+    }, 1000);
     saveStatus.textContent = "";
     try {
         const response = await fetch("/api/parse", { method: "POST", body: data, signal: controller.signal });
@@ -89,12 +98,54 @@ recognizeButton.addEventListener("click", async () => {
         analysisState.textContent = "Ошибка";
         analysisStatus.textContent = error instanceof TypeError ? "Не удалось связаться с backend. Проверьте запуск Go-сервера." : error.message;
     } finally {
+        clearInterval(progressTimer);
         if (version === recognitionVersion) {
             recognitionController = null;
             setRecognitionBusy(false);
         }
     }
 });
+
+function populateReferenceOptions() {
+    const countryNames = new Intl.DisplayNames(["ru"], { type: "region" });
+    const currencyNames = new Intl.DisplayNames(["ru"], { type: "currency" });
+    for (const name of ["proforma_country", "company_country"]) {
+        const select = form.elements.namedItem(name);
+        const selected = select.value;
+        select.length = 1;
+        const countries = countryCodes.map(code => ({ code, label: countryNames.of(code) || code }));
+        countries.sort((a, b) => a.label.localeCompare(b.label, "ru"));
+        countries.forEach(({ code, label }) => select.add(new Option(label, code)));
+        select.value = selected;
+    }
+    const selectedCurrency = currencySelect.value;
+    currencySelect.length = 1;
+    Object.keys(currencyMinorUnits).forEach(code => {
+        currencySelect.add(new Option(`${code} — ${currencyNames.of(code) || code}`, code));
+    });
+    currencySelect.value = selectedCurrency;
+}
+
+function updateAmountHint() {
+    const digits = currencyMinorUnits[currencySelect.value];
+    amountHint.textContent = digits === undefined
+        ? "Выберите валюту. Без разделителей тысяч."
+        : `${currencySelect.value}: знаков после запятой — до ${digits}. Без разделителей тысяч.`;
+    amount.setCustomValidity("");
+}
+
+function validateAmountInput(value, currency) {
+    const digits = currencyMinorUnits[currency];
+    if (!Number.isInteger(digits)) return "Выберите валюту для проверки суммы.";
+    if (!/^\d+(?:[.,]\d+)?$/.test(value)) return "Введите неотрицательную сумму без разделителей тысяч.";
+    const fraction = value.split(/[.,]/)[1] || "";
+    if (fraction.length > digits) return `Для ${currency} допустимо знаков после запятой: ${digits}.`;
+    return "";
+}
+
+populateReferenceOptions();
+updateAmountHint();
+currencySelect.addEventListener("change", updateAmountHint);
 
 function showSection() {
     const requested = window.location.hash.slice(1);
@@ -155,6 +206,7 @@ fileInput.addEventListener("change", async () => {
         currentFile = file;
         resetRecognition();
         form.reset();
+        updateAmountHint();
         form.querySelectorAll("input").forEach(input => input.setCustomValidity(""));
         fileName.textContent = file.name;
         fileName.title = file.name;
@@ -203,10 +255,9 @@ form.addEventListener("change", () => {
 form.addEventListener("submit", (event) => {
     event.preventDefault();
     const value = amount.value.trim();
-    if (!/^\d+(?:[.,]\d{1,2})?$/.test(value)) {
-        amount.setCustomValidity(
-            "Введите неотрицательную сумму, например 638,00. Не более двух знаков после запятой.",
-        );
+    const amountError = validateAmountInput(value, currencySelect.value);
+    if (amountError) {
+        amount.setCustomValidity(amountError);
         amount.reportValidity();
         return;
     }

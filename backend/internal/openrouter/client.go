@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"pdfAiParserV1/internal/config"
 	"pdfAiParserV1/internal/model"
 	"pdfAiParserV1/prompts"
 )
@@ -23,64 +24,77 @@ type Client struct {
 	Logger                            *log.Logger
 }
 
-type response struct {
-	ID      string       `json:"id"`
-	Usage   *model.Usage `json:"usage"`
-	Choices []struct {
-		FinishReason string `json:"finish_reason"`
-		Message      struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	} `json:"choices"`
-	Error json.RawMessage `json:"error"`
+func NewClient(cfg config.Config, logger *log.Logger) *Client {
+	return &Client{
+		HTTP: &http.Client{
+			Timeout:       cfg.Timeout,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		APIKey:    cfg.APIKey,
+		BaseURL:   cfg.BaseURL,
+		Model:     cfg.Model,
+		PDFEngine: cfg.PDFEngine,
+		Logger:    logger,
+	}
+}
+
+func (c *Client) chatRequest(pdf []byte) ChatRequest {
+	return ChatRequest{
+		Model:          c.Model,
+		Stream:         false,
+		Temperature:    0,
+		MaxTokens:      2048,
+		ResponseFormat: ResponseFormat{Type: "json_object"},
+		Messages: []ChatMessage{
+			{Role: "system", Content: []ContentPart{{Type: "text", Text: prompts.Invoice}}},
+			{Role: "user", Content: []ContentPart{
+				{Type: "text", Text: "Extract the proforma header fields as JSON."},
+				{Type: "file", File: &FileContent{
+					Filename: "proforma.pdf",
+					FileData: "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(pdf),
+				}},
+			}},
+		},
+		Plugins: []Plugin{{ID: "file-parser", PDF: PDFOptions{Engine: c.PDFEngine}}},
+	}
 }
 
 func (c *Client) Extract(ctx context.Context, pdf []byte) (string, *model.Usage, error) {
-	payload := map[string]any{
-		"model": c.Model, "stream": false, "temperature": 0, "max_tokens": 2048,
-		"response_format": map[string]string{"type": "json_object"},
-		"messages": []any{
-			map[string]any{"role": "system", "content": prompts.Invoice},
-			map[string]any{"role": "user", "content": []any{
-				map[string]string{"type": "text", "text": "Extract the proforma header fields as JSON."},
-				map[string]any{"type": "file", "file": map[string]string{"filename": "proforma.pdf", "file_data": "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(pdf)}},
-			}},
-		},
-		"plugins": []any{map[string]any{"id": "file-parser", "pdf": map[string]string{"engine": c.PDFEngine}}},
-	}
+	payload := c.chatRequest(pdf)
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", nil, fmt.Errorf("не удалось сформировать AI-запрос")
+		return "", nil, fmt.Errorf("marshal OpenRouter request: %w", err)
 	}
+	started := time.Now()
+	c.Logger.Printf("OpenRouter: начало запроса; PDF=%d байт; HTTP timeout=%s", len(pdf), c.HTTP.Timeout)
+	ctx = c.tracedContext(ctx, started)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", nil, fmt.Errorf("не удалось сформировать AI-запрос")
+		return "", nil, fmt.Errorf("create OpenRouter request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
-	started := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		c.Logger.Printf("OpenRouter: токены недоступны; длительность=%s; ошибка соединения/таймаут", time.Since(started).Round(time.Millisecond))
-		if ctx.Err() != nil {
-			return "", nil, ctx.Err()
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return "", nil, context.DeadlineExceeded
-		}
-		return "", nil, fmt.Errorf("OpenRouter недоступен или превышено время ожидания")
+		c.logRequestError(err, started)
+		return "", nil, fmt.Errorf("send OpenRouter request: %w", err)
 	}
+	c.Logger.Printf("OpenRouter: заголовки ответа получены; HTTP=%d; длительность=%s", resp.StatusCode, time.Since(started).Round(time.Millisecond))
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			c.Logger.Print("OpenRouter: не удалось закрыть тело ответа")
 		}
 	}()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
-	if err != nil || len(data) > 2*1024*1024 {
-		c.Logger.Print("OpenRouter: токены недоступны; ответ не прочитан")
-		return "", nil, fmt.Errorf("не удалось прочитать ответ OpenRouter")
+	if err != nil {
+		c.logRequestError(err, started)
+		return "", nil, fmt.Errorf("read OpenRouter response: %w", err)
 	}
-	var result response
+	if len(data) > 2*1024*1024 {
+		c.Logger.Print("OpenRouter: токены недоступны; ответ не прочитан")
+		return "", nil, errors.New("OpenRouter response exceeds 2 MiB limit")
+	}
+	var result ChatResponse
 	decodeErr := json.Unmarshal(data, &result)
 	// Log usage before validating content: rejected/truncated answers can still incur tokens.
 	if result.Usage != nil {
@@ -89,20 +103,12 @@ func (c *Client) Extract(ctx context.Context, pdf []byte) (string, *model.Usage,
 		c.Logger.Printf("OpenRouter: токены недоступны (usage не получен); HTTP=%d; длительность=%s", resp.StatusCode, time.Since(started).Round(time.Millisecond))
 	}
 	if resp.StatusCode != http.StatusOK {
-		message := "ошибка OpenRouter, попробуйте позже"
-		switch resp.StatusCode {
-		case 401, 403:
-			message = "OpenRouter отклонил доступ: проверьте API-ключ и права"
-		case 402:
-			message = "недостаточно средств на балансе OpenRouter"
-		case 429:
-			message = "лимит запросов OpenRouter, попробуйте позже"
-		case 400, 404, 422:
-			message = "OpenRouter отклонил запрос: проверьте модель и поддержку PDF/JSON"
-		}
-		return "", result.Usage, fmt.Errorf("%s (HTTP %d)", message, resp.StatusCode)
+		return "", result.Usage, c.httpError(resp.StatusCode, result.Error)
 	}
-	if decodeErr != nil || len(result.Error) > 0 && string(result.Error) != "null" || len(result.Choices) == 0 {
+	if decodeErr != nil {
+		return "", result.Usage, fmt.Errorf("decode OpenRouter response: %w", decodeErr)
+	}
+	if result.Error != nil || len(result.Choices) == 0 {
 		return "", result.Usage, fmt.Errorf("OpenRouter вернул некорректный ответ")
 	}
 	if result.Choices[0].FinishReason != "stop" {

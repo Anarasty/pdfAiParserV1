@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime/multipart"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"pdfAiParserV1/internal/config"
 	"pdfAiParserV1/internal/handler"
 	"pdfAiParserV1/internal/model"
 	"pdfAiParserV1/internal/openrouter"
@@ -31,17 +33,18 @@ func TestParsePipeline(t *testing.T) {
 		upstream, status           int
 		usage, timeout             bool
 	}{
-		{"success", valid, "stop", "%PDF-1.7 test", 200, 200, true, false},
-		{"null values", `{"proforma_country":null,"company_country":null,"document_number":null,"currency":null,"total_amount":null}`, "stop", "%PDF-1.7", 200, 200, true, false},
-		{"malformed JSON", "not json", "stop", "%PDF-1.7", 200, 502, true, false},
-		{"wrong types", `{"proforma_country":42,"company_country":null,"document_number":null,"currency":null,"total_amount":null}`, "stop", "%PDF-1.7", 200, 502, true, false},
-		{"missing keys", `{}`, "stop", "%PDF-1.7", 200, 502, true, false},
-		{"truncated", valid, "length", "%PDF-1.7", 200, 502, true, false},
-		{"upstream billing error", "", "", "%PDF-1.7", 402, 502, false, false},
-		{"usage absent", valid, "stop", "%PDF-1.7", 200, 200, false, false},
-		{"timeout", "", "", "%PDF-1.7", 0, 504, false, true},
-		{"not PDF", valid, "stop", "not pdf", 200, 415, false, false},
-		{"oversized", valid, "stop", "%PDF-" + strings.Repeat("x", 1024), 200, 413, false, false},
+		{"success", valid, "stop", "%PDF-1.7 test", http.StatusOK, http.StatusOK, true, false},
+		{"null values", `{"proforma_country":null,"company_country":null,"document_number":null,"currency":null,"total_amount":null}`, "stop", "%PDF-1.7", http.StatusOK, http.StatusOK, true, false},
+		{"malformed JSON", "not json", "stop", "%PDF-1.7", http.StatusOK, http.StatusBadGateway, true, false},
+		{"wrong types", `{"proforma_country":42,"company_country":null,"document_number":null,"currency":null,"total_amount":null}`, "stop", "%PDF-1.7", http.StatusOK, http.StatusBadGateway, true, false},
+		{"missing keys", `{}`, "stop", "%PDF-1.7", http.StatusOK, http.StatusBadGateway, true, false},
+		{"truncated", valid, "length", "%PDF-1.7", http.StatusOK, http.StatusBadGateway, true, false},
+		{"upstream billing error", "", "", "%PDF-1.7", http.StatusPaymentRequired, http.StatusBadGateway, false, false},
+		{"usage absent", valid, "stop", "%PDF-1.7", http.StatusOK, http.StatusOK, false, false},
+		{"timeout", "", "", "%PDF-1.7", 0, http.StatusGatewayTimeout, false, true},
+		{"transport failure", "", "", "%PDF-1.7", 0, http.StatusBadGateway, false, false},
+		{"not PDF", valid, "stop", "not pdf", http.StatusOK, http.StatusUnsupportedMediaType, false, false},
+		{"oversized", valid, "stop", "%PDF-" + strings.Repeat("x", 1024), http.StatusOK, http.StatusRequestEntityTooLarge, false, false},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,6 +92,9 @@ func TestParsePipeline(t *testing.T) {
 				if len(parts) != 2 || parts[1].Type != "file" || parts[1].File.Data != "data:application/pdf;base64,"+base64.StdEncoding.EncodeToString([]byte(tt.pdf)) {
 					t.Fatal("incorrect PDF payload")
 				}
+				if tt.name == "transport failure" {
+					return nil, errors.New("private transport details")
+				}
 				if tt.timeout {
 					return nil, context.DeadlineExceeded
 				}
@@ -96,14 +102,15 @@ func TestParsePipeline(t *testing.T) {
 				if tt.usage {
 					response["usage"] = map[string]int{"prompt_tokens": 100, "completion_tokens": 25, "total_tokens": 125}
 				}
-				if tt.upstream != 200 {
+				if tt.upstream != http.StatusOK {
 					response["error"] = map[string]string{"message": "private provider details"}
 				}
 				data, _ := json.Marshal(response)
 				return &http.Response{StatusCode: tt.upstream, Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header)}, nil
 			})
-			client := &openrouter.Client{HTTP: &http.Client{Transport: transport}, APIKey: "test-secret", BaseURL: "https://example.test/api/v1", Model: "deepseek/test", PDFEngine: "cloudflare-ai", Logger: logger}
-			h := handler.Handler{Service: &service.Service{Extractor: client}, MaxUploadBytes: 1024, Timeout: time.Second, Logger: logger}
+			client := openrouter.NewClient(config.Config{APIKey: "test-secret", BaseURL: "https://example.test/api/v1", Model: "deepseek/test", PDFEngine: "cloudflare-ai", Timeout: time.Second}, logger)
+			client.HTTP.Transport = transport
+			h := handler.New(service.New(client), 1024, time.Second, logger)
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
 			part, err := writer.CreateFormFile("file", "test.pdf")
@@ -119,7 +126,7 @@ func TestParsePipeline(t *testing.T) {
 			if recorder.Code != tt.status {
 				t.Fatalf("status=%d expected=%d body=%s", recorder.Code, tt.status, recorder.Body.String())
 			}
-			if tt.status == 415 || tt.status == 413 {
+			if tt.status == http.StatusUnsupportedMediaType || tt.status == http.StatusRequestEntityTooLarge {
 				if calls != 0 {
 					t.Fatal("invalid upload reached AI")
 				}
@@ -128,7 +135,7 @@ func TestParsePipeline(t *testing.T) {
 			if calls != 1 {
 				t.Fatalf("AI calls=%d", calls)
 			}
-			if strings.Contains(logs.String(), "test-secret") || strings.Contains(recorder.Body.String(), "private provider details") {
+			if strings.Contains(logs.String(), "test-secret") || strings.Contains(recorder.Body.String(), "private provider details") || strings.Contains(recorder.Body.String(), "private transport details") {
 				t.Fatal("sensitive data leaked")
 			}
 			if tt.usage && !strings.Contains(logs.String(), "всего токенов=125") {
@@ -137,7 +144,7 @@ func TestParsePipeline(t *testing.T) {
 			if !tt.usage && !strings.Contains(logs.String(), "токены недоступны") {
 				t.Fatal("missing unavailable usage log")
 			}
-			if tt.status == 200 {
+			if tt.status == http.StatusOK {
 				var result model.Result
 				if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
 					t.Fatal(err)

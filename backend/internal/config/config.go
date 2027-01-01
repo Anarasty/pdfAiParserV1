@@ -46,7 +46,7 @@ func readEnv(path string) (envValues, error) {
 		return values, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("не удалось открыть .env")
+		return nil, fmt.Errorf("open .env: %w", err)
 	}
 	// The file is read-only; read errors are checked through scanner.Err below.
 	defer func() { _ = file.Close() }()
@@ -62,8 +62,8 @@ func readEnv(path string) (envValues, error) {
 		}
 		values[strings.TrimSpace(key)] = unquoteValue(strings.TrimSpace(value))
 	}
-	if scanner.Err() != nil {
-		return nil, fmt.Errorf("не удалось прочитать .env")
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read .env: %w", err)
 	}
 	return values, nil
 }
@@ -92,7 +92,10 @@ func (values envValues) get(key, fallback string) string {
 
 func (values envValues) boundedInt(key, fallback string, minValue, maxValue int64) (int64, error) {
 	value, err := strconv.ParseInt(values.get(key, fallback), 10, 64)
-	if err != nil || value < minValue || value > maxValue {
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", key, err)
+	}
+	if value < minValue || value > maxValue {
 		return 0, fmt.Errorf("%s должен быть от %d до %d", key, minValue, maxValue)
 	}
 	return value, nil
@@ -103,7 +106,7 @@ func buildConfig(root string, values envValues) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	seconds, err := values.boundedInt("AI_TIMEOUT_SECONDS", "60", 1, 600)
+	seconds, err := values.boundedInt("AI_TIMEOUT_SECONDS", "180", 1, 600)
 	if err != nil {
 		return Config{}, err
 	}
@@ -136,14 +139,17 @@ func (c Config) validate() error {
 		return fmt.Errorf("неизвестный OPENROUTER_PDF_ENGINE")
 	}
 	if _, err := os.Stat(filepath.Join(c.FrontendDir, "index.html")); err != nil {
-		return fmt.Errorf("не найден frontend/index.html: проверь FRONTEND_DIR")
+		return fmt.Errorf("stat frontend/index.html (проверь FRONTEND_DIR): %w", err)
 	}
 	return nil
 }
 
 func validateBaseURL(baseURL string) error {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil {
+		return fmt.Errorf("parse OPENROUTER_BASE_URL: %w", err)
+	}
+	if u.Host == "" || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("OPENROUTER_BASE_URL должен быть HTTPS-адресом API")
 	}
 	return nil
