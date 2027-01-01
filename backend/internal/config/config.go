@@ -106,7 +106,7 @@ func buildConfig(root string, values envValues) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	seconds, err := values.boundedInt("AI_TIMEOUT_SECONDS", "180", 1, 600)
+	seconds, err := values.boundedInt("AI_TIMEOUT_SECONDS", "90", 1, 600)
 	if err != nil {
 		return Config{}, err
 	}

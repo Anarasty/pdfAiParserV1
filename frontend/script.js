@@ -44,6 +44,15 @@ function resetRecognition() {
     setRecognitionBusy(false);
 }
 
+function resetProformaForm() {
+    form.reset();
+    form.querySelectorAll("input, select").forEach(control => {
+        control.value = "";
+        control.setCustomValidity("");
+    });
+    updateAmountHint();
+}
+
 function fillRecognizedFields(invoice) {
     for (const name of ["proforma_country", "company_country", "document_number", "currency", "total_amount"]) {
         const control = form.elements.namedItem(name);
@@ -205,9 +214,7 @@ fileInput.addEventListener("change", async () => {
         pdfUrl = nextUrl;
         currentFile = file;
         resetRecognition();
-        form.reset();
-        updateAmountHint();
-        form.querySelectorAll("input").forEach(input => input.setCustomValidity(""));
+        resetProformaForm();
         fileName.textContent = file.name;
         fileName.title = file.name;
         fileInfo.hidden = false;
@@ -232,8 +239,10 @@ document.querySelector("#remove-file").addEventListener("click", () => {
     releasePreview();
     currentFile = null;
     resetRecognition();
+    resetProformaForm();
     fileInfo.hidden = true;
     fileName.textContent = "";
+    fileName.removeAttribute("title");
     preview.hidden = true;
     previewEmpty.hidden = false;
     openPdf.hidden = true;
